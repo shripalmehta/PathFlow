@@ -1,0 +1,10 @@
+# secrets — never commit
+.env
+.env.*
+!.env.example
+
+# tooling
+node_modules/
+.vercel/
+.DS_Store
+*.log
