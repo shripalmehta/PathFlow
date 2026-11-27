@@ -70,3 +70,7 @@ Dimensions in metres; `lat`/`lng` in WGS84 decimal degrees.
 - Fleet is homogeneous; reload at the station is instantaneous; battery/fuel and weather are out of scope (as in the paper).
 - Fault tolerance (re-assigning work when a UGV fails) and the Webots digital twin from the paper are not part of the web app yet.
 - Basemap tiles come from OpenStreetMap's volunteer-run servers, which suit demos and low traffic; use a dedicated tile provider for heavy production use.
+
+## License
+
+MIT — see [LICENSE](LICENSE). Free to use, including for teaching and learning; please cite the paper above if you build on the method.
