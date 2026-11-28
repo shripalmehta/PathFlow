@@ -5,5 +5,8 @@
   "description": "Pothole repair automation framework using fleets of unmanned ground vehicles (UGVs): route planning, scheduling and simulation.",
   "scripts": {
     "dev": "node dev-server.js"
+  },
+  "dependencies": {
+    "@vercel/analytics": "^2.0.1"
   }
 }
