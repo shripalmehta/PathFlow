@@ -17,28 +17,12 @@ Model (editable under **Parameters**): material = density × volume (Eq. 1, 2400
 
 ## Try it online
 
-👉 **https://pathflow-seven.vercel.app** — no install needed. Step-by-step instructions are [below](#trying-out-the-hosted-app).
+👉 **https://pathflow-seven.vercel.app** — no install needed.
 
-## Deploy on Vercel
-
-The hosted app above runs on Vercel. To deploy your own copy:
-
-1. Import this repository at https://vercel.com/new (framework preset **Other**; `vercel.json` already points the output at `public/`).
-2. Under **Settings → Environment Variables** add `ORS_API_KEY` with your key (enable Production, and Preview if you use preview deployments).
-3. Deploy. Changing an environment variable requires a redeploy to take effect.
-
-Notes:
-
-- The browser never sees the API key: the app calls its own `/api/optimize` function, which adds the key server-side.
-- That endpoint is public on a public deployment, so anyone with the URL can spend your ORS quota. Use Vercel's **Deployment Protection** if the site should be private.
-- Never commit a real key. `.env*` is git-ignored except `.env.example`.
-
-### Trying out the hosted app
-
-Open https://pathflow-seven.vercel.app in a desktop browser, then:
+### Step-by-step instructions
 
 1. **Check the start.** The postcode box shows `LS9 0BT`. Press **Locate** (or click in the box and press **Enter**). The map centres on the neighbourhood and the pin marks the **station**, where every UGV starts and returns to reload.
-2. **See the defects.** The paper's 9 defects load by default, drawn as orange dots. **Hover** over any dot to see its dimensions, area, volume, material needed and estimated repair time.
+2. **See the defects.** The research paper's 9 defects load by default, drawn as orange dots. **Hover** over any dot to see its dimensions, area, volume, material needed and estimated repair time.
 3. **Pick a fleet size.** Type a number in **Fleet size** (the free routing tier allows 1–3 UGVs).
 4. **(Optional) change the model.** Press **Parameters** to edit payload, UGV speed and the repair-time coefficients.
 5. **Press Plan routes.** The route plan table lists each UGV's trips (travel and repair time, material carried), and the routes appear on the map. Hover a defect again to see which UGV it was assigned to.
@@ -46,23 +30,6 @@ Open https://pathflow-seven.vercel.app in a desktop browser, then:
 7. **Try your own data.** Download one of the [sample datasets](#defect-csv-and-sample-datasets), press **Load CSV**, choose the file, then press **Plan routes** again. Press **ⓘ** next to **Load CSV** to see the required columns.
 
 If planning fails, the red banner explains why (for example, more than 3 UGVs or more than 50 jobs on the free tier, or the daily request limit being used up).
-
-## Run locally
-
-Requires Node 18+.
-
-```bash
-cp .env.example .env.local      # then put your ORS key in .env.local (git-ignored)
-npm run dev                     # → http://localhost:3000
-```
-
-Open it through that URL, **not** by double-clicking `index.html`: pages opened from disk can't reach `/api/optimize`, and OpenStreetMap's tile servers refuse requests that carry no Referer header (the map would stay grey).
-
-Get a free key at https://openrouteservice.org/dev/#/signup. Optimisation requests go to `https://api.heigit.org/vroom/v0` (the old `api.openrouteservice.org` address was retired); set `ORS_UPSTREAM_URL` to point elsewhere, e.g. a self-hosted VROOM.
-
-## ORS free-tier limits (at time of writing — see https://openrouteservice.org/restrictions/)
-
-Per optimisation request: up to 3 vehicles and 50 jobs; also 40 requests/minute and 500 requests/day. The UI checks fleet size and job count before calling and explains any API error. Larger fleets need a paid plan or a self-hosted ORS/VROOM.
 
 ## Defect CSV and sample datasets
 
@@ -85,9 +52,16 @@ Right-clicking a download link and choosing "Save link as…" also works.
 
 ## Current limitations / next steps
 
-- Fleet is homogeneous; reload at the station is instantaneous; battery/fuel and weather are out of scope (as in the paper).
-- Fault tolerance (re-assigning work when a UGV fails) and the Webots digital twin from the paper are not part of the web app yet.
+- Fleet is assumed to be homogeneous, i.e. all UGV bots have the same skillsets.
+- Reload at the station is instantaneous; battery/fuel and weather are beyond the scope of this experiment (as in the paper) for now.
+- Fault tolerance (re-assigning work when a UGV fails) and the Webots digital twin from the paper are not part of the web-app yet.
 - Basemap tiles come from OpenStreetMap's volunteer-run servers, which suit demos and low traffic; use a dedicated tile provider for heavy production use.
+
+### ORS free-tier limits (at time of writing — see [https://openrouteservice.org/restrictions/](https://giscience.github.io/openrouteservice/hosted-api-restrictions#optimization-restrictions))
+
+Per optimisation request: up to 3 vehicles and 50 jobs; also 40 requests/minute and 500 requests/day. 
+The Web App UI checks fleet size and job count before calling and explains any API error. 
+Larger fleets need a paid plan or a self-hosted ORS/VROOM.
 
 ## License
 
