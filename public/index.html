@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PathFlow — UGV fleet planner (LS9 0BT dry run)</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{
+  --asphalt:#1A1C1E; --panel:#26282B; --ink:#26282A; --bg:#F1F2EF; --card:#FFFFFF;
+  --line:#DEE0DA; --muted:#6E7370; --amber:#E8A000; --amber-ink:#5C4500; --amber-soft:#FBEFD3;
+  --ok:#2F9E44; --err:#C92A2A;
+  --mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font:14px/1.45 var(--sans);color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
+
+/* ---------- header / controls ---------- */
+header{display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap;padding:10px 16px 12px;background:var(--asphalt);color:#EDEEEA}
+.brand{font-family:var(--mono);font-weight:700;letter-spacing:.06em;font-size:15px;line-height:1.2;margin-right:4px}
+.brand em{display:block;font-style:normal;color:#9AA09B;font-weight:400;font-size:10px;letter-spacing:.22em;text-transform:uppercase}
+.ctrl{display:flex;flex-direction:column;gap:3px}
+.ctrl>label{font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#9AA09B}
+.hrow{display:flex;gap:6px;align-items:center}
+input[type=text],input[type=password],input[type=number],select{
+  background:var(--panel);border:1px solid #3A3D40;color:#EDEEEA;border-radius:4px;
+  padding:5px 8px;font-family:var(--mono);font-size:13px}
+input[type=number]{width:64px}
+#postcode{width:104px}
+button{cursor:pointer;border:1px solid #3A3D40;background:var(--panel);color:#EDEEEA;border-radius:4px;padding:6px 12px;font:13px var(--sans)}
+button:hover{border-color:#55585C}
+button.primary{background:var(--amber);border-color:var(--amber);color:var(--asphalt);font-weight:650}
+button.primary:hover{background:#F4AF10}
+button:disabled{opacity:.45;cursor:not-allowed}
+input:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+
+/* popovers */
+details.pop{position:relative}
+details.pop>summary{list-style:none;cursor:pointer;border:1px solid #3A3D40;background:var(--panel);color:#EDEEEA;border-radius:4px;padding:6px 12px;font-size:13px;user-select:none}
+details.pop>summary::-webkit-details-marker{display:none}
+details.pop[open]>summary{border-color:var(--amber)}
+details.pop>.popbody{position:absolute;top:calc(100% + 8px);left:0;z-index:1400;background:var(--card);color:var(--ink);
+  border:1px solid var(--line);border-radius:8px;padding:14px;width:312px;box-shadow:0 10px 30px rgba(0,0,0,.28);font-size:12.5px}
+.popbody h3{margin:0 0 8px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.popbody code{font-family:var(--mono);font-size:11px;background:#F4F5F2;border:1px solid var(--line);border-radius:4px;padding:8px;display:block;overflow-x:auto;white-space:pre;margin:6px 0}
+.popbody ul{margin:6px 0 8px;padding-left:18px}
+.popbody li{margin:2px 0}
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
+.pgrid label{display:flex;flex-direction:column;gap:3px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.pgrid input{background:#fff;color:var(--ink);border:1px solid var(--line);width:100%}
+.popnote{color:var(--muted);font-size:11.5px;margin-top:8px;font-family:var(--mono)}
+a.dl{color:var(--amber-ink);font-weight:600;text-decoration:underline;cursor:pointer}
+
+/* road-marking divider — the one decorative element */
+.roadline{height:5px;background-color:var(--asphalt);background-image:repeating-linear-gradient(90deg,var(--amber) 0 26px,transparent 26px 46px);background-position:0 1.5px;background-size:auto 2.5px;background-repeat:repeat-x}
+
+/* notice bar */
+#notice{padding:7px 16px;font-size:12.5px;font-family:var(--mono);border-bottom:1px solid var(--line)}
+#notice.ok{background:#E7F3E8;color:#1E5B28}
+#notice.warn{background:var(--amber-soft);color:var(--amber-ink)}
+#notice.err{background:#FBE5E5;color:#8C1A1A}
+
+/* ---------- layout ---------- */
+main{flex:1;display:flex;min-height:0}
+.mapwrap{flex:1;min-width:0;min-height:0;position:relative;display:flex}
+#map{flex:1;min-width:0;background:#DADCD6}
+#mapWarn{position:absolute;left:12px;right:12px;bottom:30px;z-index:1200;display:flex;gap:10px;align-items:flex-start;
+  background:var(--card);border:1px solid var(--amber);border-left:5px solid var(--amber);border-radius:6px;padding:10px 12px;
+  font-size:12.5px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+#mapWarn[hidden]{display:none}
+#mapWarn code{font-family:var(--mono);font-size:11.5px;background:#F4F5F2;border:1px solid var(--line);border-radius:3px;padding:1px 5px}
+#mapWarn button{margin-left:auto;background:none;border:0;color:var(--muted);font-size:16px;line-height:1;padding:0 2px;cursor:pointer}
+#sidebar{width:392px;max-width:46%;overflow-y:auto;border-left:1px solid var(--line);padding:13px;background:var(--bg)}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:12px}
+h2{margin:0 0 9px;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--muted);font-weight:650;display:flex;align-items:center;gap:8px}
+.tag{font-family:var(--mono);font-size:9.5px;letter-spacing:.05em;background:var(--amber-soft);color:var(--amber-ink);border-radius:3px;padding:1.5px 6px;text-transform:none}
+.meta{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+.meta .src{color:var(--muted);font-size:11px;display:block;margin-top:3px}
+.placeholder{color:var(--muted);font-size:12.5px}
+
+table.kpi{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.5px;margin-top:2px}
+.tblwrap{overflow-x:auto}
+.kpi th{text-align:right;font-weight:500;color:var(--muted);padding:3px 3px;border-bottom:1px solid var(--line);font-size:8.5px;letter-spacing:.05em;text-transform:uppercase}
+.kpi th:first-child,.kpi td:first-child{text-align:left}
+.kpi td{padding:4px 3px;border-bottom:1px solid #EFF0EC;white-space:nowrap;text-align:right;font-size:11px}
+.kpi tr.total td{border-top:2px solid var(--line);border-bottom:0;font-weight:650}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:0}
+.subkpi{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:8px;line-height:1.7}
+
+/* dispatch board */
+.board{background:var(--asphalt);border-radius:8px;padding:4px 10px;color:#E8E9E5}
+.clockrow{display:flex;justify-content:space-between;align-items:baseline;padding:8px 2px 6px;border-bottom:1px dashed #34373A;font-family:var(--mono)}
+.clock{font-size:19px;font-weight:700;letter-spacing:.04em}
+.clock small{font-size:10px;color:#9AA09B;font-weight:400;letter-spacing:.12em;margin-left:6px}
+.fleetprog{font-size:11px;color:#B9BDB7}
+.gbar{height:5px;background:#34373A;border-radius:3px;overflow:hidden;margin:8px 2px 4px}
+.gbar>i{display:block;height:100%;width:0%;background:var(--amber);transition:width .15s linear}
+.bot{display:grid;grid-template-columns:auto 1fr auto;gap:2px 10px;font-family:var(--mono);font-size:11.5px;padding:9px 2px;border-bottom:1px dashed #34373A;align-items:baseline}
+.bot:last-child{border-bottom:0}
+.bot .nm{font-weight:700}
+.bot .st{color:#CFD2CC;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot .st .live{color:var(--amber);animation:pulse 1.3s ease-in-out infinite}
+.bot .jd{color:#9AA09B;font-size:10.5px}
+.bot .ld{grid-column:1/-1;display:flex;align-items:center;gap:8px;color:#9AA09B;font-size:10px}
+.lbar{flex:1;height:4px;background:#34373A;border-radius:2px;overflow:hidden}
+.lbar>i{display:block;height:100%;background:#6FA8FF}
+@keyframes pulse{50%{opacity:.4}}
+@media (prefers-reduced-motion:reduce){.bot .st .live{animation:none}}
+
+canvas#chart{width:100%;height:150px;display:block}
+.footnote{font-size:10.5px;color:var(--muted);font-family:var(--mono);line-height:1.7;background:none;border:0;padding:2px 4px}
+
+/* ---------- map elements ---------- */
+.leaflet-tooltip.defect-tip{font:11.5px/1.5 var(--mono);background:var(--asphalt);color:#EDEEEA;border:1px solid #3A3D40;border-radius:6px;padding:7px 10px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.leaflet-tooltip.defect-tip::before{display:none}
+.defect-tip b{color:var(--amber)}
+.defect-tip .asg{margin-top:4px;padding-top:4px;border-top:1px dashed #3A3D40;font-weight:700}
+.leaflet-tooltip.route-tip{font:11px var(--mono)}
+.station-pin{width:30px;height:30px;border-radius:6px;background:var(--asphalt);border:2.5px solid var(--amber);color:var(--amber);
+  display:flex;align-items:center;justify-content:center;font:700 13px var(--mono);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.truck{width:27px;height:27px;border-radius:50%;background:#fff;border:3px solid #555;display:flex;align-items:center;justify-content:center;font-size:13px;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+
+@media (max-width:900px){
+  main{flex-direction:column}
+  .mapwrap{min-height:46vh}
+  #sidebar{width:100%;max-width:none;border-left:0;border-top:1px solid var(--line);max-height:none}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">PathFlow<em>pothole repair fleet planner</em></div>
+
+  <div class="ctrl">
+    <label for="postcode">Postcode</label>
+    <div class="hrow">
+      <input id="postcode" type="text" value="LS9 0BT" autocomplete="postal-code">
+      <button id="btnLocate" type="button">Locate</button>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <label for="fleet">Fleet size</label>
+    <input id="fleet" type="number" min="1" max="8" step="1" value="3">
+  </div>
+
+  <div class="ctrl">
+    <label>Defect data</label>
+    <div class="hrow">
+      <button id="btnCsv" type="button">Load CSV</button>
+      <input id="csvFile" type="file" accept=".csv,text/csv" hidden>
+      <details class="pop" id="popSchema">
+        <summary aria-label="CSV schema information" title="CSV schema">ⓘ</summary>
+        <div class="popbody">
+          <h3>CSV schema</h3>
+          Header row required, one row per defect:
+          <code>id,defect_type,length_m,width_m,depth_m,lat,lng
+0,pothole,1.0,0.5,0.2,53.78860943,-1.52026530</code>
+          <ul>
+            <li>dimensions in metres — defects treated as cuboids (L×W×D), as in the paper</li>
+            <li><b>lat/lng</b> in WGS84 (EPSG:4326) decimal degrees</li>
+            <li>material = density × volume; jobs above payload capacity are auto-split (5 → 5.1, 5.2, …)</li>
+          </ul>
+          <a class="dl" id="dlSample">Download sample CSV (paper’s 9 defects)</a>
+          <div class="popnote">Nothing uploaded → the paper’s LS9 0BT dataset is used by default.</div>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <label>Model</label>
+    <details class="pop" id="popParams">
+      <summary>Parameters</summary>
+      <div class="popbody">
+        <h3>UGV &amp; repair model</h3>
+        <div class="pgrid">
+          <label>Payload (kg)<input id="pPayload" type="number" min="50" step="50" value="1000"></label>
+          <label>Speed (m/s)<input id="pSpeed" type="number" min="0.5" step="0.5" value="2"></label>
+          <label>Density (kg/m³)<input id="pDensity" type="number" min="500" step="50" value="2400"></label>
+          <label>a (s/m³)<input id="pA" type="number" min="0" step="10" value="600"></label>
+          <label>b (s/m²)<input id="pB" type="number" min="0" step="5" value="50"></label>
+          <label>c (s)<input id="pC" type="number" min="0" step="5" value="20"></label>
+        </div>
+        <div class="popnote">Repair time T = a·v + b·s + c (Eq. 2), where <b>v = volume of the road defect</b> (L×W×D, m³) and <b>s = surface area of the road defect</b> (L×W, m²). Homogeneous fleet; reload at station assumed instantaneous; travel times = ORS road distance ÷ UGV speed.</div>
+      </div>
+    </details>
+  </div>
+
+  <div class="ctrl">
+    <label>Plan</label>
+    <button id="btnPlan" class="primary" type="button">Plan routes</button>
+  </div>
+
+  <div class="ctrl">
+    <label>Simulation</label>
+    <div class="hrow">
+      <button id="btnPlay" type="button" disabled aria-label="Play or pause simulation">▶</button>
+      <button id="btnReset" type="button" disabled aria-label="Reset simulation">↺</button>
+      <select id="simSpeed" aria-label="Simulation speed">
+        <option value="1">1×</option><option value="5">5×</option>
+        <option value="15" selected>15×</option><option value="30">30×</option><option value="60">60×</option>
+      </select>
+    </div>
+  </div>
+</header>
+<div class="roadline" role="presentation"></div>
+<div id="notice" hidden></div>
+
+<main>
+  <div class="mapwrap">
+    <div id="map" role="application" aria-label="Map of defects and UGV routes"></div>
+    <div id="mapWarn" role="alert" hidden><div id="mapWarnText"></div><button id="mapWarnClose" type="button" aria-label="Dismiss">×</button></div>
+  </div>
+  <aside id="sidebar">
+    <section>
+      <h2>Defects <span class="tag" id="srcTag">paper sample</span></h2>
+      <div class="meta" id="defSummary">—</div>
+    </section>
+
+    <section>
+      <h2>Route plan <span class="tag" id="staleTag" hidden>stale — re-plan</span></h2>
+      <div id="planBody"><div class="placeholder">Press <b>Plan routes</b>. Each trip starts and ends at the station (postcode pin); a UGV returns to reload when its payload can’t cover the next defect.</div></div>
+    </section>
+
+    <section>
+      <h2>Dispatch board</h2>
+      <div class="board" id="board"><div class="placeholder" style="color:#9AA09B;padding:10px 2px">No active plan.</div></div>
+    </section>
+
+    <section>
+      <h2>Distance — time</h2>
+      <canvas id="chart" height="150"></canvas>
+    </section>
+
+    <div class="footnote">
+      Geocoding: postcodes.io (open ONS data, no key) · routing &amp; job assignment: OpenRouteService /optimization (VROOM) · tiles © OpenStreetMap contributors.<br>
+      ORS free tier per request: ≤3 vehicles · ≤50 jobs · 40 req/min · 500 req/day.<br>
+      Routing goes through a server-side proxy (/api/optimize), so the ORS key never reaches the browser. Local run: <span style="white-space:nowrap">npm&nbsp;run&nbsp;dev</span> → http://localhost:3000 (not by opening the file directly).
+    </div>
+  </aside>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+// Fail loudly (not silently) if the map library couldn't load from the CDN
+if (typeof L === 'undefined'){
+  const n = document.getElementById('notice');
+  n.hidden = false; n.className = 'err';
+  n.textContent = 'Could not load the Leaflet map library from cdnjs.cloudflare.com — check your internet connection or content blocker, then reload. Nothing else can run without it.';
+  document.querySelectorAll('header button').forEach(b => { b.disabled = true; });
+  return;
+}
+
+/* ============================= data & state ============================= */
+
+const FALLBACK_STATION = { postcode:'LS9 0BT', lat:53.78941, lng:-1.51687 }; // ref. coords from the paper's importer log
+
+// The paper's 9-defect dataset for LS9 0BT (Fig. 6, post-preprocessing)
+const SAMPLE_DEFECTS = [
+  {id:'0', type:'pothole', L:1.0, W:0.5, D:0.2, lat:53.78860943, lng:-1.52026530},
+  {id:'1', type:'pothole', L:0.5, W:1.2, D:0.2, lat:53.78845734, lng:-1.51852761},
+  {id:'2', type:'pothole', L:0.5, W:1.2, D:0.2, lat:53.78865379, lng:-1.51812001},
+  {id:'3', type:'pothole', L:1.0, W:0.5, D:0.2, lat:53.78941720, lng:-1.51653675},
+  {id:'4', type:'pothole', L:1.0, W:0.5, D:0.2, lat:53.79020105, lng:-1.51589372},
+  {id:'5', type:'pothole', L:2.0, W:0.5, D:0.2, lat:53.79012401, lng:-1.51572078},
+  {id:'6', type:'pothole', L:1.0, W:0.5, D:0.2, lat:53.78972003, lng:-1.51507775},
+  {id:'7', type:'pothole', L:1.0, W:0.5, D:0.2, lat:53.79008784, lng:-1.51654753},
+  {id:'8', type:'pothole', L:1.0, W:0.5, D:0.1, lat:53.78843569, lng:-1.51785400},
+];
+
+const VEH_COLORS = ['#2563EB','#E8590C','#2F9E44','#9C36B5','#E03131','#0CA678','#B08900','#D6336C'];
+const MAX_ROUNDS = 10; // safety cap on successive-trip planning loop
+const FREE_TIER = { vehicles:3, jobs:50 }; // ORS free-plan limits per /optimization request
+
+const params = { payloadKg:1000, speedMs:2, density:2400, a:600, b:50, c:20 };
+const state = {
+  station: { ...FALLBACK_STATION },
+  defects: SAMPLE_DEFECTS.map(d => ({...d})),
+  source: 'paper sample',
+  plan: null,
+  assignments: new Map(),   // defect id -> {veh, order, trip}
+};
+const sim = { t:0, playing:false, mult:15, ptr:[], last:0, samples:[], raf:null, trucks:[] };
+
+/* ============================= helpers ============================= */
+
+const $ = id => document.getElementById(id);
+const clamp = (x,a,b) => Math.min(b, Math.max(a,x));
+const volume  = d => d.L * d.W * d.D;
+const surface = d => d.L * d.W;
+const material = d => params.density * volume(d);
+const repairTime = d => params.a * volume(d) + params.b * surface(d) + params.c;
+
+function fmtDur(s){
+  s = Math.round(s);
+  if (s < 90) return s + 's';
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), r = s%60;
+  return h ? `${h}h ${m}m` : `${m}m ${String(r).padStart(2,'0')}s`;
+}
+function fmtClock(s){
+  s = Math.floor(s);
+  const h = Math.floor(s/3600), m = Math.floor((s%3600)/60), r = s%60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(r).padStart(2,'0')}`;
+}
+const fmtDist = m => m < 1000 ? Math.round(m) + ' m' : (m/1000).toFixed(2) + ' km';
+const fmtKg = k => Math.round(k).toLocaleString('en-GB') + ' kg';
+
+function haversine(a, b){
+  const R = 6371000, toR = Math.PI/180;
+  const dLat = (b[0]-a[0])*toR, dLng = (b[1]-a[1])*toR;
+  const s = Math.sin(dLat/2)**2 + Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLng/2)**2;
+  return 2*R*Math.asin(Math.sqrt(s));
+}
+function cumDist(coords){
+  const cum = [0];
+  for (let i=1;i<coords.length;i++) cum.push(cum[i-1] + haversine(coords[i-1], coords[i]));
+  return cum;
+}
+function interp(coords, cum, d){
+  if (d <= 0) return coords[0];
+  const total = cum[cum.length-1];
+  if (d >= total) return coords[coords.length-1];
+  let i = 1;
+  while (cum[i] < d) i++;
+  const f = (d - cum[i-1]) / Math.max(1e-9, cum[i] - cum[i-1]);
+  return [ coords[i-1][0] + (coords[i][0]-coords[i-1][0])*f,
+           coords[i-1][1] + (coords[i][1]-coords[i-1][1])*f ];
+}
+// Index of the polyline vertex where a stop is served: the FIRST vertex (at/after `from`) within 10 m of the
+// closest approach. Taking the single nearest vertex mis-orders stops on routes that double back along the same street.
+function nearestIdx(coords, pt, from){
+  const ds = []; let dmin = Infinity;
+  for (let i = from; i < coords.length; i++){
+    const d = haversine(coords[i], pt);
+    ds.push(d); if (d < dmin) dmin = d;
+  }
+  for (let k = 0; k < ds.length; k++) if (ds[k] <= dmin + 10) return from + k;
+  return from;
+}
+// Google encoded polyline decoder (returns [lat,lng])
+function decodePolyline(str, precision){
+  const factor = Math.pow(10, precision);
+  let index=0, lat=0, lng=0; const out=[];
+  while (index < str.length){
+    for (const which of [0,1]){
+      let result=0, shift=0, byte;
+      do { byte = str.charCodeAt(index++) - 63; result |= (byte & 0x1f) << shift; shift += 5; } while (byte >= 0x20);
+      const delta = (result & 1) ? ~(result >> 1) : (result >> 1);
+      if (which === 0) lat += delta; else lng += delta;
+    }
+    out.push([lat/factor, lng/factor]);
+  }
+  return out;
+}
+function decodeRouteGeometry(str){
+  let pts = decodePolyline(str, 5);
+  // sanity-check precision: if it landed nowhere near the station, retry with 1e6
+  if (!pts.length || haversine(pts[0], [state.station.lat, state.station.lng]) > 50000){
+    const p6 = decodePolyline(str, 6);
+    if (p6.length && haversine(p6[0], [state.station.lat, state.station.lng]) < 50000) pts = p6;
+  }
+  return pts;
+}
+
+let noticeTimer = null;
+function notice(msg, kind){
+  const n = $('notice');
+  n.hidden = false; n.textContent = msg; n.className = kind || 'warn';
+  clearTimeout(noticeTimer);
+  if (kind === 'ok') noticeTimer = setTimeout(() => { n.hidden = true; }, 7000);
+}
+// Only blame the network when it really was a failed fetch (not any stray TypeError)
+function netHint(e){
+  const m = String((e && e.message) || e);
+  return (e instanceof TypeError && /fetch|network|load failed/i.test(m))
+    ? '  ·  Network request failed — check your connection or content blocker. (Sandboxed previews, e.g. inside Claude, block API calls: use the deployed site or `npm run dev`.)'
+    : '';
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function showMapWarn(html){ $('mapWarnText').innerHTML = html; $('mapWarn').hidden = false; }
+
+/* ============================= map ============================= */
+
+const map = L.map('map', { zoomControl:true }).setView([state.station.lat, state.station.lng], 16);
+const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenStreetMap contributors'
+}).addTo(map);
+
+// Don't leave a silent grey map: OSM's tile servers refuse requests without a Referer, which pages opened from disk can't send
+let tilesOk = 0, tilesBad = 0;
+tiles.on('tileload', () => { tilesOk++; });
+tiles.on('tileerror', () => {
+  if (++tilesBad !== 4 || tilesOk > 0) return;
+  showMapWarn(location.protocol === 'file:'
+    ? `<b>Map tiles are blocked.</b> This page was opened straight from disk (<code>file://</code>), so the browser sends no Referer header and OpenStreetMap’s tile servers refuse the requests. Serve it over HTTP instead: run <code>npm run dev</code> in the project folder and open <code>http://localhost:3000</code> (or use the deployed site).`
+    : `<b>Map tiles failed to load.</b> Check your internet connection or any filter blocking tile.openstreetmap.org. Routing and simulation still work without the basemap.`);
+});
+
+const defectLayer = L.layerGroup().addTo(map);
+const routeLayer  = L.layerGroup().addTo(map);
+const truckLayer  = L.layerGroup().addTo(map);
+let stationMarker = null;
+
+function drawStation(){
+  if (stationMarker) stationMarker.remove();
+  stationMarker = L.marker([state.station.lat, state.station.lng], {
+    icon: L.divIcon({ className:'', html:'<div class="station-pin" title="Station">S</div>', iconSize:[30,30], iconAnchor:[15,15] }),
+    zIndexOffset: 900
+  }).addTo(map).bindTooltip(
+    `<b>STATION</b> · ${state.station.postcode}<br>material reload &amp; charging<br>all trips start/end here`,
+    { sticky:true, className:'defect-tip', direction:'top', opacity:1 });
+}
+
+function defectTooltip(d){
+  const v = volume(d), s = surface(d), m = material(d), T = repairTime(d);
+  let html =
+    `<b>#${esc(d.id)}</b> ${esc(d.type)}<br>` +
+    `dims ${d.L} × ${d.W} × ${d.D} m<br>` +
+    `area ${s.toFixed(2)} m² · vol ${v.toFixed(2)} m³<br>` +
+    `material ${Math.round(m)} kg · repair ≈ ${fmtDur(T)}`;
+  const a = state.assignments.get(String(d.id));
+  if (a) html += `<div class="asg" style="color:${VEH_COLORS[a.veh % 8]}">UGV ${a.veh} · stop ${a.order}${a.trip>1 ? ' · trip '+a.trip : ''}</div>`;
+  return html;
+}
+
+function drawDefects(){
+  defectLayer.clearLayers();
+  for (const d of state.defects){
+    const r = clamp(5 + Math.sqrt(volume(d)) * 13, 6, 14);
+    L.circleMarker([d.lat, d.lng], {
+      radius:r, color:'#7E1313', weight:1.5, fillColor:'#D9480F', fillOpacity:0.88
+    }).bindTooltip(defectTooltip(d), { sticky:true, direction:'top', className:'defect-tip', opacity:1 })
+      .addTo(defectLayer);
+  }
+  renderDefectSummary();
+}
+
+function fitAll(){
+  const pts = state.defects.map(d => [d.lat, d.lng]);
+  pts.push([state.station.lat, state.station.lng]);
+  if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.18));
+}
+
+function renderDefectSummary(){
+  const n = state.defects.length;
+  const v = state.defects.reduce((a,d) => a + volume(d), 0);
+  const m = state.defects.reduce((a,d) => a + material(d), 0);
+  $('defSummary').innerHTML =
+    `${n} defects · ${v.toFixed(2)} m³ · ≈ ${fmtKg(m)} asphalt mix` +
+    `<span class="src">${esc(state.source)} — hover a marker for details</span>`;
+  $('srcTag').textContent = state.source;
+}
+
+/* ============================= geocoding ============================= */
+
+async function locate(){
+  const pc = $('postcode').value.trim();
+  if (!pc) return notice('Enter a UK postcode.', 'err');
+  $('btnLocate').disabled = true;
+  try{
+    const res = await fetch('https://api.postcodes.io/postcodes/' + encodeURIComponent(pc));
+    const j = await res.json();
+    if (j.status !== 200) throw new Error(j.error || 'postcode not found');
+    state.station = { postcode:j.result.postcode, lat:j.result.latitude, lng:j.result.longitude };
+    notice(`Station set at ${j.result.postcode}${j.result.admin_district ? ' · '+j.result.admin_district : ''}.`, 'ok');
+  }catch(e){
+    if (pc.replace(/\s+/g,'').toUpperCase() === 'LS90BT'){
+      state.station = { ...FALLBACK_STATION };
+      notice('Postcode service unreachable — using built-in coordinates for LS9 0BT.' + netHint(e), 'warn');
+    } else {
+      notice('Postcode lookup failed: ' + e.message + netHint(e), 'err');
+    }
+  }
+  drawStation(); invalidatePlan(); fitAll();
+  $('btnLocate').disabled = false;
+}
+
+/* ============================= CSV ============================= */
+
+const CSV_COLS = ['id','defect_type','length_m','width_m','depth_m','lat','lng'];
+
+function loadCsv(file){
+  if (typeof Papa === 'undefined')
+    return notice('CSV parser (PapaParse) failed to load from cdnjs.cloudflare.com — CSV upload is unavailable. Check your connection and reload.', 'err');
+  Papa.parse(file, {
+    header:true, skipEmptyLines:true,
+    complete: res => {
+      const cols = (res.meta.fields || []).map(f => f.trim().toLowerCase());
+      const missing = CSV_COLS.filter(c => !cols.includes(c));
+      if (missing.length) return notice(`CSV rejected — missing column(s): ${missing.join(', ')}. Press ⓘ for the schema.`, 'err');
+      const out = [], errs = [];
+      res.data.forEach((row, i) => {
+        const g = k => row[k] ?? row[k.toUpperCase()] ?? '';
+        const L = +g('length_m'), W = +g('width_m'), D = +g('depth_m'), lat = +g('lat'), lng = +g('lng');
+        if (![L,W,D,lat,lng].every(Number.isFinite) || L<=0 || W<=0 || D<=0 || Math.abs(lat)>90 || Math.abs(lng)>180){
+          errs.push(i+2); return;
+        }
+        out.push({ id:String(g('id')).trim() || String(i), type:(String(g('defect_type')).trim() || 'pothole'), L, W, D, lat, lng });
+      });
+      if (!out.length) return notice('CSV rejected — no valid rows.' + (errs.length ? ` Bad rows: ${errs.slice(0,5).join(', ')}…` : ''), 'err');
+      state.defects = out;
+      state.source = file.name;
+      invalidatePlan(); drawDefects(); fitAll();
+      notice(`Loaded ${out.length} defects from ${file.name}.` + (errs.length ? ` Skipped ${errs.length} invalid row(s): ${errs.slice(0,5).join(', ')}` : ''), errs.length ? 'warn' : 'ok');
+    },
+    error: e => notice('CSV parse failed: ' + e.message, 'err')
+  });
+}
+
+function sampleCsvBlob(){
+  const lines = [CSV_COLS.join(',')];
+  for (const d of SAMPLE_DEFECTS) lines.push([d.id, d.type, d.L, d.W, d.D, d.lat, d.lng].join(','));
+  return new Blob([lines.join('\n')], { type:'text/csv' });
+}
+
+/* ============================= planning (ORS / VROOM) ============================= */
+
+// Split any defect whose material exceeds payload into sub-jobs (paper §4.2.6: 5 → 5.1, 5.2, …)
+function buildJobs(){
+  const cap = Math.max(1, Math.round(params.payloadKg));
+  const jobs = [];
+  state.defects.forEach((d, idx) => {
+    const m = material(d), T = repairTime(d), base = (idx + 1) * 1000;
+    const n = m > cap ? Math.ceil(m / cap) : 1;
+    for (let i = 0; i < n; i++){
+      jobs.push({
+        id: base + i, defectId: String(d.id),
+        label: n === 1 ? String(d.id) : `${d.id}.${i+1}`,
+        lat: d.lat, lng: d.lng,
+        amount: Math.max(1, Math.round(m / n)),
+        service: Math.max(1, Math.round(T / n)),
+      });
+    }
+  });
+  return jobs;
+}
+
+// Map ORS failures to actionable messages (limits per https://openrouteservice.org/restrictions/)
+function orsErrorMessage(status, detail, jobCount, fleet){
+  const d = detail ? ` — API said: “${detail}”` : '';
+  if (/ORS_API_KEY/.test(detail))
+    return 'Server setup incomplete — ' + detail;
+  if (status === 404 || status === 405 || status === 501)
+    return 'The /api/optimize route was not found — this page is being served as plain static files. Run it with `npm run dev`, or use the deployed site.';
+  if (status === 401 || status === 403)
+    return `OpenRouteService rejected the server’s API key (HTTP ${status}) — the key may be invalid or revoked, or today’s quota (free tier: 500 optimisation requests/day) is spent. The site owner needs to check ORS_API_KEY.${d}`;
+  if (status === 429)
+    return 'ORS rate limit hit — the free tier allows 40 optimisation requests/min. Wait a minute, then re-plan.';
+  if (fleet > FREE_TIER.vehicles || /vehicle/i.test(detail))
+    return `ORS refused the request — the free tier allows max ${FREE_TIER.vehicles} vehicles per optimisation call (this plan used ${fleet}). Reduce fleet size or self-host ORS/VROOM.${d}`;
+  if (jobCount > FREE_TIER.jobs || (/job/i.test(detail) && /limit|maximum|exceed|too many/i.test(detail)))
+    return `ORS refused the request — the free tier allows max ${FREE_TIER.jobs} jobs per optimisation call (this round sent ${jobCount}). Trim the dataset or self-host ORS/VROOM.${d}`;
+  if (status === 400)
+    return `ORS rejected the request (HTTP 400) — likely a defect or station coordinate that can't be matched to a mapped road.${d}`;
+  if (status >= 500)
+    return `ORS service error (HTTP ${status}) — the API is struggling; try again shortly.${d}`;
+  return `ORS error (HTTP ${status}).${d}`;
+}
+
+async function orsOptimize(jobs, fleet){
+  const body = {
+    jobs: jobs.map(j => ({ id:j.id, location:[j.lng, j.lat], service:j.service, amount:[j.amount] })),
+    vehicles: Array.from({length:fleet}, (_, i) => ({
+      id:i, profile:'driving-car',
+      start:[state.station.lng, state.station.lat],
+      end:[state.station.lng, state.station.lat],
+      capacity:[Math.max(1, Math.round(params.payloadKg))]
+    })),
+    options: { g:true }
+  };
+  // Same-origin call to the serverless proxy (api/optimize.js): the ORS key lives server-side, never in the browser
+  const res = await fetch('/api/optimize', {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json', 'Accept':'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok){
+    let detail = '';
+    try {
+      const j = JSON.parse(await res.text());
+      detail = j?.error?.message ?? j?.error ?? j?.message ?? '';
+      if (typeof detail === 'object') detail = JSON.stringify(detail);
+    } catch (_){ /* non-JSON error body */ }
+    throw new Error(orsErrorMessage(res.status, String(detail).slice(0, 200), jobs.length, fleet));
+  }
+  return res.json();
+}
+
+async function plan(){
+  if (!state.defects.length) return notice('Load defects first.', 'err');
+  if (location.protocol === 'file:')
+    return notice('Route planning needs the /api/optimize server route, which does not exist when the page is opened from disk (file://). Run `npm run dev` and open http://localhost:3000, or use the deployed site.', 'err');
+  const fleet = clamp(parseInt($('fleet').value, 10) || 1, 1, 8);
+  if (fleet > FREE_TIER.vehicles)
+    return notice(`Fleet of ${fleet} exceeds the ORS free-tier limit — the /optimization endpoint accepts max ${FREE_TIER.vehicles} vehicles per request, so the API would reject this call. Set fleet size to ${FREE_TIER.vehicles} or fewer (self-host ORS/VROOM to go bigger).`, 'err');
+  const allJobs = buildJobs();
+  if (allJobs.length > FREE_TIER.jobs)
+    return notice(`${allJobs.length} repair jobs (after payload splitting) exceed the ORS free-tier limit of ${FREE_TIER.jobs} jobs per request. Trim the dataset, raise payload capacity, or self-host ORS/VROOM.`, 'err');
+
+  stopSim(true);
+  routeLayer.clearLayers(); truckLayer.clearLayers();
+  state.assignments.clear(); state.plan = null;
+  $('btnPlan').disabled = true; $('btnPlan').textContent = 'Planning…';
+
+  try{
+    let remaining = allJobs;
+    const tripsByVeh = Array.from({length:fleet}, () => []);
+    let round = 0;
+
+    // ORS only assigns what fits in one trip per vehicle — iterate for successive trips (paper §4.2.7)
+    while (remaining.length && round < MAX_ROUNDS){
+      const data = await orsOptimize(remaining, fleet);
+      let assigned = 0;
+      for (const route of (data.routes || [])){
+        const stops = route.steps.filter(s => s.type === 'job')
+                                 .map(s => remaining.find(j => j.id === s.job))
+                                 .filter(Boolean);
+        if (!stops.length) continue;
+        const coords = decodeRouteGeometry(route.geometry || '');
+        if (coords.length < 2){ // geometry missing — straight legs as last resort
+          coords.length = 0;
+          coords.push([state.station.lat, state.station.lng]);
+          stops.forEach(s => coords.push([s.lat, s.lng]));
+          coords.push([state.station.lat, state.station.lng]);
+        }
+        tripsByVeh[route.vehicle % fleet].push({ stops, coords, distance: route.distance || cumDist(coords).pop() });
+        const ids = new Set(stops.map(s => s.id));
+        remaining = remaining.filter(j => !ids.has(j.id));
+        assigned += stops.length;
+      }
+      if (!assigned) break;
+      round++;
+    }
+
+    if (remaining.length)
+      notice(`⚠ ${remaining.length} job(s) unassignable (unreachable / over constraints): ${remaining.map(j => j.label).join(', ')}`, 'warn');
+
+    state.plan = buildSchedule(tripsByVeh, fleet);
+    $('staleTag').hidden = true;
+    drawPlan(); renderPlanTable(); prepSim();
+    if (!remaining.length)
+      notice(`Plan ready — ${state.plan.totals.jobs} jobs · ${fmtDist(state.plan.totals.dist)} · makespan ${fmtDur(state.plan.totals.makespan)} (fleet of ${fleet}).`, 'ok');
+  }catch(e){
+    notice('Planning failed: ' + e.message + netHint(e), 'err');
+  }
+  $('btnPlan').disabled = false; $('btnPlan').textContent = 'Plan routes';
+}
+
+// Convert trips into per-vehicle timelines using UGV speed (travel = road distance / speed) + Eq. 2 service times
+function buildSchedule(tripsByVeh, fleet){
+  const speed = Math.max(0.2, params.speedMs);
+  const vehicles = [];
+  let makespan = 0;
+
+  tripsByVeh.forEach((trips, vi) => {
+    let t = 0, dist = 0, travelT = 0, serviceT = 0, jobs = 0;
+    const events = [];
+
+    trips.forEach((trip, ti) => {
+      const tripLoad = trip.stops.reduce((a, s) => a + s.amount, 0);
+      let idx = 0, delivered = 0;
+
+      const addLeg = toIdx => {
+        if (toIdx <= idx) { idx = Math.max(idx, toIdx); return; }
+        const seg = trip.coords.slice(idx, toIdx + 1);
+        const cum = cumDist(seg), d = cum[cum.length - 1];
+        const T = d / speed;
+        events.push({ type:'travel', t0:t, t1:t + T, coords:seg, cum, dist:d, startDist:dist, trip:ti, load: tripLoad - delivered });
+        t += T; dist += d; travelT += T; idx = toIdx;
+      };
+
+      trip.stops.forEach((s, si) => {
+        addLeg(nearestIdx(trip.coords, [s.lat, s.lng], idx));
+        events.push({ type:'service', t0:t, t1:t + s.service, pos:[s.lat, s.lng], job:s, trip:ti,
+                      order:si + 1, loadBefore: tripLoad - delivered, startDist: dist });
+        t += s.service; serviceT += s.service; jobs++; delivered += s.amount;
+        if (!state.assignments.has(s.defectId))
+          state.assignments.set(s.defectId, { veh:vi, order:si + 1, trip:ti + 1 });
+      });
+      addLeg(trip.coords.length - 1); // back to station (reload assumed instantaneous)
+    });
+
+    makespan = Math.max(makespan, t);
+    vehicles.push({ id:vi, color:VEH_COLORS[vi % 8], events, end:t, dist, travelT, serviceT, jobs, trips:trips.length, raw:trips });
+  });
+
+  const totals = {
+    jobs: vehicles.reduce((a,v) => a + v.jobs, 0),
+    dist: vehicles.reduce((a,v) => a + v.dist, 0),
+    travelT: vehicles.reduce((a,v) => a + v.travelT, 0),
+    serviceT: vehicles.reduce((a,v) => a + v.serviceT, 0),
+    material: vehicles.reduce((a,v) => a + v.raw.reduce((x,tr) => x + tr.stops.reduce((y,s) => y + s.amount, 0), 0), 0),
+    trips: vehicles.reduce((a,v) => a + v.trips, 0),
+    makespan
+  };
+  return { vehicles, totals, fleet };
+}
+
+function drawPlan(){
+  routeLayer.clearLayers();
+  for (const v of state.plan.vehicles){
+    v.raw.forEach((trip, ti) => {
+      L.polyline(trip.coords, {
+        color:v.color, weight:3.5, opacity:0.85, dashArray: ti > 0 ? '7 7' : null
+      }).bindTooltip(`UGV ${v.id} · trip ${ti + 1} · ${fmtDist(trip.distance)} · ${trip.stops.length} stop(s)`,
+                     { sticky:true, className:'route-tip' })
+        .addTo(routeLayer);
+    });
+  }
+  drawDefects(); // refresh tooltips with assignments
+}
+
+function renderPlanTable(){
+  const p = state.plan;
+  if (!p || !p.totals.jobs){
+    $('planBody').innerHTML = '<div class="placeholder">No routes planned.</div>';
+    return;
+  }
+  let rows = '';
+  for (const v of p.vehicles){
+    rows += `<tr><td><span class="dot" style="background:${v.color}"></span>UGV ${v.id}</td>
+      <td>${v.jobs}</td><td>${v.trips}</td><td>${fmtDist(v.dist)}</td>
+      <td>${fmtDur(v.travelT)}</td><td>${fmtDur(v.serviceT)}</td><td>${fmtDur(v.end)}</td></tr>`;
+  }
+  rows += `<tr class="total"><td>Fleet</td><td>${p.totals.jobs}</td><td>${p.totals.trips}</td>
+    <td>${fmtDist(p.totals.dist)}</td><td>${fmtDur(p.totals.travelT)}</td>
+    <td>${fmtDur(p.totals.serviceT)}</td><td>${fmtDur(p.totals.makespan)}</td></tr>`;
+  $('planBody').innerHTML =
+    `<div class="tblwrap"><table class="kpi"><thead><tr><th>UGV</th><th>jobs</th><th>trips</th><th>dist</th><th>travel</th><th>repair</th><th>total</th></tr></thead><tbody>${rows}</tbody></table></div>
+     <div class="subkpi">material delivered ${fmtKg(p.totals.material)} · inter-travel total ${fmtDur(p.totals.travelT)} (${fmtDur(p.totals.travelT / p.fleet)}/UGV) · makespan = longest UGV schedule</div>`;
+}
+
+function invalidatePlan(){
+  if (state.plan) $('staleTag').hidden = false;
+}
+
+/* ============================= simulation ============================= */
+
+function prepSim(){
+  stopSim(true);
+  truckLayer.clearLayers();
+  sim.trucks = state.plan.vehicles.map(v =>
+    L.marker([state.station.lat, state.station.lng], {
+      icon: L.divIcon({ className:'', html:`<div class="truck" style="border-color:${v.color}">🚚</div>`, iconSize:[27,27], iconAnchor:[13,13] }),
+      zIndexOffset: 1000
+    }).addTo(truckLayer)
+  );
+  sim.t = 0; sim.ptr = state.plan.vehicles.map(() => 0); sim.samples = [];
+  $('btnPlay').disabled = false; $('btnReset').disabled = false; $('btnPlay').textContent = '▶';
+  updateSim(); drawChart();
+}
+
+function togglePlay(){
+  if (!state.plan) return;
+  if (sim.playing){ sim.playing = false; $('btnPlay').textContent = '▶'; return; }
+  if (sim.t >= state.plan.totals.makespan) resetSim();
+  sim.playing = true; sim.last = performance.now(); $('btnPlay').textContent = '⏸';
+  sim.raf = requestAnimationFrame(tick);
+}
+function resetSim(){
+  sim.playing = false; sim.t = 0;
+  sim.ptr = state.plan ? state.plan.vehicles.map(() => 0) : [];
+  sim.samples = [];
+  $('btnPlay').textContent = '▶';
+  if (state.plan){ updateSim(); drawChart(); }
+}
+function stopSim(disable){
+  sim.playing = false;
+  if (sim.raf) cancelAnimationFrame(sim.raf);
+  if (disable){
+    $('btnPlay').disabled = true; $('btnReset').disabled = true; $('btnPlay').textContent = '▶';
+    $('board').innerHTML = '<div class="placeholder" style="color:#9AA09B;padding:10px 2px">No active plan.</div>';
+  }
+}
+
+function tick(now){
+  if (!sim.playing) return;
+  const dt = (now - sim.last) / 1000; sim.last = now;
+  sim.t = Math.min(sim.t + dt * sim.mult, state.plan.totals.makespan);
+  updateSim();
+  if (sim.t >= state.plan.totals.makespan){
+    sim.playing = false; $('btnPlay').textContent = '▶';
+    notice('Simulation complete — all repair jobs done, fleet docked at station.', 'ok');
+  } else {
+    sim.raf = requestAnimationFrame(tick);
+  }
+}
+
+function vehicleAt(v, vi, t){
+  const evs = v.events;
+  if (!evs.length) return { pos:[state.station.lat, state.station.lng], status:'idle — no jobs', dist:0, load:0, loadCap:0, done:0 };
+  let p = sim.ptr[vi];
+  while (p < evs.length && t > evs[p].t1) p++;
+  sim.ptr[vi] = Math.min(p, evs.length - 1);
+  const done = evs.filter(e => e.type === 'service' && e.t1 <= t).length;
+
+  if (p >= evs.length || t >= v.end)
+    return { pos:[state.station.lat, state.station.lng], status:'docked — complete ✓', dist:v.dist, load:0, loadCap:params.payloadKg, done:v.jobs };
+
+  const ev = evs[p];
+  if (ev.type === 'travel'){
+    const f = clamp((t - ev.t0) / Math.max(1e-9, ev.t1 - ev.t0), 0, 1);
+    const d = f * ev.dist;
+    const nxt = evs[p + 1];
+    const status = (nxt && nxt.type === 'service')
+      ? `→ #${nxt.job.label} <span class="live">●</span>`
+      : `→ station${(p === evs.length - 1) ? '' : ' (reload)'} <span class="live">●</span>`;
+    return { pos:interp(ev.coords, ev.cum, d), status, dist:ev.startDist + d, load:ev.load, loadCap:params.payloadKg, done };
+  }
+  // service
+  const f = clamp((t - ev.t0) / Math.max(1e-9, ev.t1 - ev.t0), 0, 1);
+  const left = Math.max(0, Math.ceil(ev.t1 - t));
+  return {
+    pos:ev.pos, status:`repairing #${ev.job.label} · ${left}s <span class="live">▮</span>`,
+    dist:ev.startDist, load:ev.loadBefore - ev.job.amount * f, loadCap:params.payloadKg, done
+  };
+}
+
+function updateSim(){
+  const p = state.plan; if (!p) return;
+  let html = `<div class="clockrow"><div class="clock">${fmtClock(sim.t)}<small>SIM TIME</small></div>
+              <div class="fleetprog" id="fleetProg"></div></div>
+              <div class="gbar"><i id="gbarFill"></i></div>`;
+  let doneAll = 0, sample = [];
+
+  p.vehicles.forEach((v, vi) => {
+    const s = vehicleAt(v, vi, sim.t);
+    sim.trucks[vi] && sim.trucks[vi].setLatLng(s.pos);
+    doneAll += s.done; sample.push(s.dist);
+    const loadPct = s.loadCap ? clamp(100 * s.load / s.loadCap, 0, 100) : 0;
+    html += `<div class="bot">
+      <span class="nm" style="color:${v.color}">UGV ${v.id}</span>
+      <span class="st">${s.status}</span>
+      <span class="jd">${s.done}/${v.jobs} jobs · ${fmtDist(s.dist)}</span>
+      <div class="ld"><span>payload</span><div class="lbar"><i style="width:${loadPct}%;background:${v.color}"></i></div><span>${fmtKg(Math.max(0, s.load))}</span></div>
+    </div>`;
+  });
+
+  $('board').innerHTML = html;
+  $('fleetProg').textContent = `${doneAll}/${p.totals.jobs} jobs · ${Math.round(100 * sim.t / Math.max(1, p.totals.makespan))}%`;
+  $('gbarFill').style.width = (100 * doneAll / Math.max(1, p.totals.jobs)) + '%';
+
+  const step = Math.max(1, p.totals.makespan / 260);
+  if (!sim.samples.length || sim.t - sim.samples[sim.samples.length - 1].t >= step || sim.t >= p.totals.makespan){
+    sim.samples.push({ t:sim.t, d:sample });
+    drawChart();
+  }
+}
+
+/* ============================= chart ============================= */
+
+function drawChart(){
+  const cv = $('chart'), ctx = cv.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth || 340, H = 150;
+  cv.width = W * dpr; cv.height = H * dpr; ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const padL = 40, padR = 8, padT = 8, padB = 20;
+  const p = state.plan;
+  ctx.font = '9.5px ' + getComputedStyle(document.body).getPropertyValue('--mono');
+  ctx.fillStyle = '#9AA09B'; ctx.strokeStyle = '#E4E6E0'; ctx.lineWidth = 1;
+
+  if (!p || !p.totals.makespan){
+    ctx.fillText('run a simulation to plot distance vs time', padL, H / 2);
+    return;
+  }
+  const tMax = p.totals.makespan, dMax = Math.max(50, ...p.vehicles.map(v => v.dist));
+  const X = t => padL + (W - padL - padR) * (t / tMax);
+  const Y = d => H - padB - (H - padT - padB) * (d / dMax);
+
+  for (const f of [0, .5, 1]){
+    ctx.beginPath(); ctx.moveTo(padL, Y(dMax * f)); ctx.lineTo(W - padR, Y(dMax * f)); ctx.stroke();
+    ctx.fillText(fmtDist(dMax * f), 2, Y(dMax * f) + 3);
+  }
+  for (const f of [0, .5, 1]) ctx.fillText(fmtClock(tMax * f), X(tMax * f) - (f ? 24 * f : 0), H - 6);
+
+  p.vehicles.forEach((v, vi) => {
+    if (!sim.samples.length) return;
+    ctx.beginPath(); ctx.strokeStyle = v.color; ctx.lineWidth = 1.8;
+    sim.samples.forEach((s, i) => { const x = X(s.t), y = Y(s.d[vi] || 0); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    ctx.stroke();
+  });
+}
+
+/* ============================= wiring ============================= */
+
+$('mapWarnClose').addEventListener('click', () => { $('mapWarn').hidden = true; });
+$('btnLocate').addEventListener('click', locate);
+$('postcode').addEventListener('keydown', e => { if (e.key === 'Enter') locate(); });
+$('btnPlan').addEventListener('click', plan);
+$('btnPlay').addEventListener('click', togglePlay);
+$('btnReset').addEventListener('click', resetSim);
+$('simSpeed').addEventListener('change', e => { sim.mult = +e.target.value; });
+sim.mult = +$('simSpeed').value;
+
+$('btnCsv').addEventListener('click', () => $('csvFile').click());
+$('csvFile').addEventListener('change', e => { if (e.target.files[0]) loadCsv(e.target.files[0]); e.target.value = ''; });
+$('dlSample').addEventListener('click', () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(sampleCsvBlob());
+  a.download = 'defects_LS90BT_sample.csv';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+
+$('fleet').addEventListener('change', invalidatePlan);
+[['pPayload','payloadKg'],['pSpeed','speedMs'],['pDensity','density'],['pA','a'],['pB','b'],['pC','c']]
+  .forEach(([el, key]) => $(el).addEventListener('change', e => {
+    const v = parseFloat(e.target.value);
+    if (Number.isFinite(v) && v >= 0){ params[key] = v; drawDefects(); invalidatePlan(); }
+  }));
+
+// close popovers on outside click
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.pop[open]').forEach(d => { if (!d.contains(e.target)) d.removeAttribute('open'); });
+});
+window.addEventListener('resize', drawChart);
+
+/* ============================= init ============================= */
+
+drawStation();
+drawDefects();
+fitAll();
+drawChart();
+})();
+</script>
+</body>
+</html>
