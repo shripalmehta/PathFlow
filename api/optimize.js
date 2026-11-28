@@ -9,7 +9,14 @@
  * Uses only plain Node (req/res) APIs, so it runs unchanged as a Vercel Function and under dev-server.js.
  */
 
-const UPSTREAM_URL = 'https://api.openrouteservice.org/optimization';
+// HeiGIT retired api.openrouteservice.org (it now answers HTTP 410 "Deprecated HeiGIT API URL").
+// Optimisation (VROOM) now lives at api.heigit.org/vroom/v0. Override with ORS_UPSTREAM_URL (https only),
+// e.g. for a self-hosted VROOM, without a code change.
+const DEFAULT_UPSTREAM_URL = 'https://api.heigit.org/vroom/v0';
+function upstreamUrl() {
+  const u = (process.env.ORS_UPSTREAM_URL || '').trim();
+  return /^https:\/\//.test(u) ? u : DEFAULT_UPSTREAM_URL;
+}
 const TIMEOUT_MS = 25000;
 const MAX_BODY_BYTES = 256 * 1024;
 // Sanity caps to limit abuse of the shared key. They sit well above ORS's own free-tier limits
@@ -80,7 +87,7 @@ module.exports = async function handler(req, res) {
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   let upstream, text;
   try {
-    upstream = await fetch(UPSTREAM_URL, {
+    upstream = await fetch(upstreamUrl(), {
       method: 'POST',
       headers: { Authorization: key, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),

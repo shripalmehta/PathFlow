@@ -37,7 +37,7 @@ npm run dev                     # → http://localhost:3000
 
 Open it through that URL, **not** by double-clicking `index.html`: pages opened from disk can't reach `/api/optimize`, and OpenStreetMap's tile servers refuse requests that carry no Referer header (the map would stay grey).
 
-Get a free ORS key at https://openrouteservice.org/dev/#/signup.
+Get a free key at https://openrouteservice.org/dev/#/signup. Optimisation requests go to `https://api.heigit.org/vroom/v0` (the old `api.openrouteservice.org` address was retired); set `ORS_UPSTREAM_URL` to point elsewhere, e.g. a self-hosted VROOM.
 
 ## Deploy on Vercel
 
