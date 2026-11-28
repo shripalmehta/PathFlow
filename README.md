@@ -15,16 +15,37 @@ It implements the planning workflow from:
 
 Model (editable under **Parameters**): material = density × volume (Eq. 1, 2400 kg/m³); repair time T = a·v + b·s + c (Eq. 2, with v = defect volume and s = defect surface area); defects are treated as cuboids. Defaults: payload 1000 kg, UGV speed 2 m/s, a = 600 s/m³, b = 50 s/m², c = 20 s.
 
-## Architecture
+## Try it online
 
-```
-public/index.html   static single-page app (Leaflet + OSM tiles, postcodes.io, PapaParse from cdnjs)
-api/optimize.js     Vercel Function: server-side proxy to ORS /optimization — holds the API key
-dev-server.js       zero-dependency local server that mirrors the Vercel layout
-vercel.json         output directory + headers
-```
+👉 **https://pathflow-seven.vercel.app** — no install needed. Step-by-step instructions are [below](#trying-out-the-hosted-app).
 
-The browser never sees the ORS key: it calls same-origin `POST /api/optimize`, and the function adds the key from the `ORS_API_KEY` environment variable. The proxy forwards only `jobs`, `vehicles` and `options`, caps request size (200 jobs / 20 vehicles), times out after 25 s, and relays ORS's status and error body unchanged so the UI can show the real reason.
+## Deploy on Vercel
+
+The hosted app above runs on Vercel. To deploy your own copy:
+
+1. Import this repository at https://vercel.com/new (framework preset **Other**; `vercel.json` already points the output at `public/`).
+2. Under **Settings → Environment Variables** add `ORS_API_KEY` with your key (enable Production, and Preview if you use preview deployments).
+3. Deploy. Changing an environment variable requires a redeploy to take effect.
+
+Notes:
+
+- The browser never sees the API key: the app calls its own `/api/optimize` function, which adds the key server-side.
+- That endpoint is public on a public deployment, so anyone with the URL can spend your ORS quota. Use Vercel's **Deployment Protection** if the site should be private.
+- Never commit a real key. `.env*` is git-ignored except `.env.example`.
+
+### Trying out the hosted app
+
+Open https://pathflow-seven.vercel.app in a desktop browser, then:
+
+1. **Check the start.** The postcode box shows `LS9 0BT`. Press **Locate** (or click in the box and press **Enter**). The map centres on the neighbourhood and the pin marks the **station**, where every UGV starts and returns to reload.
+2. **See the defects.** The paper's 9 defects load by default, drawn as orange dots. **Hover** over any dot to see its dimensions, area, volume, material needed and estimated repair time.
+3. **Pick a fleet size.** Type a number in **Fleet size** (the free routing tier allows 1–3 UGVs).
+4. **(Optional) change the model.** Press **Parameters** to edit payload, UGV speed and the repair-time coefficients.
+5. **Press Plan routes.** The route plan table lists each UGV's trips (travel and repair time, material carried), and the routes appear on the map. Hover a defect again to see which UGV it was assigned to.
+6. **Run the simulation.** Choose a speed in the dropdown next to the buttons (for example `15×`), then press **▶**. Toy-truck UGVs drive their planned trips while the dispatch board and chart show progress. Press **▶** again to pause and **↺** to reset.
+7. **Try your own data.** Download one of the [sample datasets](#defect-csv-and-sample-datasets), press **Load CSV**, choose the file, then press **Plan routes** again. Press **ⓘ** next to **Load CSV** to see the required columns.
+
+If planning fails, the red banner explains why (for example, more than 3 UGVs or more than 50 jobs on the free tier, or the daily request limit being used up).
 
 ## Run locally
 
@@ -39,22 +60,11 @@ Open it through that URL, **not** by double-clicking `index.html`: pages opened 
 
 Get a free key at https://openrouteservice.org/dev/#/signup. Optimisation requests go to `https://api.heigit.org/vroom/v0` (the old `api.openrouteservice.org` address was retired); set `ORS_UPSTREAM_URL` to point elsewhere, e.g. a self-hosted VROOM.
 
-## Deploy on Vercel
-
-1. Import this repository at https://vercel.com/new (framework preset **Other**; `vercel.json` already points the output at `public/`).
-2. Under **Settings → Environment Variables** add `ORS_API_KEY` with your key (enable Production, and Preview if you use preview deployments).
-3. Deploy. Changing an environment variable requires a redeploy to take effect.
-
-Notes:
-
-- The `/api/optimize` endpoint is public on a public deployment, so anyone with the URL can spend your ORS quota. Use Vercel's **Deployment Protection** if the site should be private.
-- Never commit a real key. `.env*` is git-ignored except `.env.example`.
-
 ## ORS free-tier limits (at time of writing — see https://openrouteservice.org/restrictions/)
 
 Per optimisation request: up to 3 vehicles and 50 jobs; also 40 requests/minute and 500 requests/day. The UI checks fleet size and job count before calling and explains any API error. Larger fleets need a paid plan or a self-hosted ORS/VROOM.
 
-## Defect CSV
+## Defect CSV and sample datasets
 
 Header row required, one row per defect (also shown under the ⓘ button in the app):
 
@@ -63,7 +73,15 @@ id,defect_type,length_m,width_m,depth_m,lat,lng
 0,pothole,1.0,0.5,0.2,53.78860943,-1.52026530
 ```
 
-Dimensions in metres; `lat`/`lng` in WGS84 decimal degrees.
+Dimensions in metres; `lat`/`lng` in WGS84 decimal degrees. All samples are around the `LS9 0BT` station.
+
+| Dataset | Defects | What it is for | Download |
+|---|---|---|---|
+| [`paper_9_defects.csv`](dataset/paper_9_defects.csv) | 9 | The paper's dataset. It is already pre-loaded in the app. | [⬇ download](https://github.com/shripalmehta/PathFlow/raw/HEAD/dataset/paper_9_defects.csv) |
+| [`small_5_defects.csv`](dataset/small_5_defects.csv) | 5 | A quick run, including one large defect (about 2,160 kg of material) that exceeds the default 1,000 kg payload, so it is split across trips. | [⬇ download](https://github.com/shripalmehta/PathFlow/raw/HEAD/dataset/small_5_defects.csv) |
+| [`medium_12_defects.csv`](dataset/medium_12_defects.csv) | 12 | More defects of mixed sizes. Try different fleet sizes (1 to 3) and compare the makespan. | [⬇ download](https://github.com/shripalmehta/PathFlow/raw/HEAD/dataset/medium_12_defects.csv) |
+
+Right-clicking a download link and choosing "Save link as…" also works.
 
 ## Current limitations / next steps
 
